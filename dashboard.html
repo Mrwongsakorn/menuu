@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="th" ng-app="restaurantApp">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>แดชบอร์ดรับออเดอร์ร้านอาหาร - Restaurant Order Board</title>
+  <meta name="description" content="ระบบจัดการและรับออเดอร์อาหารแบบเรียลไทม์สำหรับพนักงานและห้องครัว">
+
+  <!-- CSS Stylesheets -->
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+
+  <!-- AngularJS Core -->
+  <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+</head>
+<body class="dashboard-body" ng-controller="DashboardCtrl">
+
+  <!-- Top Dashboard Navigation -->
+  <header class="dash-header">
+    <div class="container dash-nav">
+      <div class="dash-brand">
+        <div class="dash-brand-icon">👨‍🍳</div>
+        <div class="dash-title">
+          <h1>แดชบอร์ดรับออเดอร์ร้านอาหาร</h1>
+          <p>Kitchen & Order Management Board</p>
+        </div>
+      </div>
+
+      <div class="dash-controls">
+        <!-- Live Polling Status Indicator -->
+        <div class="live-indicator" title="ดึงข้อมูลอัตโนมัติทุก {{refreshIntervalSec}} วินาที">
+          <span class="live-dot"></span>
+          <span>Live (รีเฟรชใน {{countdown}}s)</span>
+        </div>
+
+        <!-- ปุ่มเปิด/ปิดเสียงกระดิ่งแจ้งเตือน -->
+        <button class="btn-dash-action" ng-class="{'active-sound': soundEnabled}" ng-click="toggleSound()" title="สลับเสียงแจ้งเตือนออเดอร์">
+          <span>{{soundEnabled ? '🔔 เสียงเตือน: เปิด' : '🔕 เสียงเตือน: ปิด'}}</span>
+        </button>
+
+        <!-- รีเฟรชทันที -->
+        <button class="btn-dash-action" ng-click="loadOrders(false)" title="กดรีเฟรชข้อมูลเดี๋ยวนี้">
+          <span>🔄 รีเฟรช</span>
+        </button>
+
+        <!-- ลิงก์ไปหน้าสั่งอาหารลูกค้า -->
+        <a href="index.html" class="btn-dash-action" target="_blank" title="เปิดหน้าเว็บสั่งอาหารลูกค้า">
+          <span>🍽️ หน้าลูกค้า</span>
+        </a>
+
+        <!-- ปุ่มตั้งค่า API -->
+        <button class="btn-dash-action" ng-click="openSettings()" title="ตั้งค่า API & Sheet">
+          <span>⚙️ ตั้งค่า</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Dashboard Container -->
+  <main class="container">
+
+    <!-- Top Metrics Overview Bar -->
+    <section class="metrics-grid">
+      <div class="metric-card orange">
+        <div class="metric-icon">⏳</div>
+        <div class="metric-content">
+          <h4>ออเดอร์รอรับ (Pending)</h4>
+          <div class="metric-val">{{metrics.pendingCount}}</div>
+        </div>
+      </div>
+
+      <div class="metric-card blue">
+        <div class="metric-icon">🍳</div>
+        <div class="metric-content">
+          <h4>กำลังปรุง (Cooking)</h4>
+          <div class="metric-val">{{metrics.cookingCount}}</div>
+        </div>
+      </div>
+
+      <div class="metric-card green">
+        <div class="metric-icon">🍽️</div>
+        <div class="metric-content">
+          <h4>พร้อมเสิร์ฟ (Ready)</h4>
+          <div class="metric-val">{{metrics.readyCount}}</div>
+        </div>
+      </div>
+
+      <div class="metric-card amber">
+        <div class="metric-icon">💰</div>
+        <div class="metric-content">
+          <h4>ยอดขายวันนี้ (Revenue)</h4>
+          <div class="metric-val">{{metrics.totalRevenue | currencyBaht}}</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Toolbar: Filter Tabs & Search -->
+    <section class="dash-toolbar">
+      <div class="filter-tabs">
+        <button class="tab-btn" ng-class="{'active': activeFilter === 'all'}" ng-click="setFilter('all')">
+          ทั้งหมด <span class="tab-badge">{{orders.length}}</span>
+        </button>
+        <button class="tab-btn" ng-class="{'active': activeFilter === 'pending'}" ng-click="setFilter('pending')">
+          ⏳ รอเริ่มทำ <span class="tab-badge">{{metrics.pendingCount}}</span>
+        </button>
+        <button class="tab-btn" ng-class="{'active': activeFilter === 'cooking'}" ng-click="setFilter('cooking')">
+          🍳 กำลังปรุง <span class="tab-badge">{{metrics.cookingCount}}</span>
+        </button>
+        <button class="tab-btn" ng-class="{'active': activeFilter === 'ready'}" ng-click="setFilter('ready')">
+          🎉 พร้อมเสิร์ฟ <span class="tab-badge">{{metrics.readyCount}}</span>
+        </button>
+        <button class="tab-btn" ng-class="{'active': activeFilter === 'completed'}" ng-click="setFilter('completed')">
+          ✨ เสร็จสิ้น <span class="tab-badge">{{metrics.completedCount}}</span>
+        </button>
+      </div>
+
+      <div class="dash-search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" ng-model="searchQuery" placeholder="ค้นหาโต๊ะ, รหัสออเดอร์, หรือชื่อเมนู...">
+      </div>
+    </section>
+
+    <!-- Empty State -->
+    <div class="empty-state" ng-if="getFilteredOrders().length === 0" style="background: #1e293b; border-radius: 16px; border: 1px dashed #334155; margin-top: 10px;">
+      <div class="empty-state-icon">📋</div>
+      <h3 style="color: #f1f5f9;">ไม่มีรายการออเดอร์ในหมวดนี้</h3>
+      <p style="color: #94a3b8;">เมื่อลูกค้าสั่งอาหารผ่านหน้าเว็บ รายการจะปรากฏขึ้นที่นี่โดยอัตโนมัติพร้อมเสียงแจ้งเตือน</p>
+    </div>
+
+    <!-- Orders Board Grid -->
+    <section class="orders-board" ng-if="getFilteredOrders().length > 0">
+      <div class="order-kitchen-card" 
+           ng-repeat="order in getFilteredOrders()" 
+           ng-class="'status-' + order.status">
+        
+        <!-- Card Top Bar -->
+        <div class="card-top-bar">
+          <div class="table-tag">
+            <span ng-if="order.orderType === 'ทานที่ร้าน'">📍 โต๊ะ {{order.tableNo}}</span>
+            <span ng-if="order.orderType !== 'ทานที่ร้าน'">🛍️ กลับบ้าน</span>
+            <span class="type-label">{{order.orderType}}</span>
+          </div>
+          <div class="order-id-tag">{{order.orderId}}</div>
+        </div>
+
+        <!-- Status & Time Info Bar -->
+        <div class="card-status-info">
+          <span class="status-pill" ng-class="order.status">
+            {{order.status === 'pending' ? '⏳ รอรับ' : ''}}
+            {{order.status === 'cooking' ? '🔥 กำลังปรุง' : ''}}
+            {{order.status === 'ready' ? '🎉 พร้อมเสิร์ฟ' : ''}}
+            {{order.status === 'completed' ? '✨ สำเร็จ' : ''}}
+            {{order.status === 'cancelled' ? '✕ ยกเลิก' : ''}}
+          </span>
+          <div class="time-elapsed">
+            <span>⏱️ {{order.timestamp | timeAgo}}</span>
+          </div>
+        </div>
+
+        <!-- Food Items List -->
+        <div class="card-items-list">
+          <div class="card-item-row" ng-repeat="item in order.items">
+            <div class="item-qty-name">
+              <span class="item-qty-badge">{{item.qty}}</span>
+              <div>
+                <div class="item-name-text">{{item.name}}</div>
+                <div class="item-special-note" ng-if="item.note">
+                  📌 {{item.note}}
+                </div>
+              </div>
+            </div>
+            <div class="item-price-text">
+              {{item.price * item.qty | currencyBaht}}
+            </div>
+          </div>
+        </div>
+
+        <!-- Overall Order Notes (if any) -->
+        <div class="order-general-note" ng-if="order.notes">
+          <strong>📝 ข้อความจากลูกค้า:</strong> {{order.notes}}
+        </div>
+
+        <!-- Total Price Bar -->
+        <div class="card-total-bar">
+          <span>ยอดรวมทั้งสิ้น ({{order.items.length}} รายการ)</span>
+          <span class="total-amount">{{order.totalAmount | currencyBaht}}</span>
+        </div>
+
+        <!-- Quick Action Buttons -->
+        <div class="card-actions-bar">
+          <!-- Pending State Actions -->
+          <button class="btn-kitchen-action accept" ng-if="order.status === 'pending'" ng-click="updateStatus(order, 'cooking')">
+            <span>🔥 รับออเดอร์ & เริ่มปรุง</span>
+          </button>
+
+          <!-- Cooking State Actions -->
+          <button class="btn-kitchen-action ready" ng-if="order.status === 'cooking'" ng-click="updateStatus(order, 'ready')">
+            <span>🍽️ ปรุงเสร็จแล้ว (พร้อมเสิร์ฟ)</span>
+          </button>
+
+          <!-- Ready State Actions -->
+          <button class="btn-kitchen-action complete" ng-if="order.status === 'ready'" ng-click="updateStatus(order, 'completed')">
+            <span>✨ เสิร์ฟแล้ว / ชำระเงิน</span>
+          </button>
+
+          <!-- Print Slip / Receipt -->
+          <button class="btn-kitchen-action complete" ng-if="order.status === 'completed'" ng-click="printOrderSlip(order)" title="พิมพ์ใบเสร็จ">
+            <span>🖨️ พิมพ์ใบเสร็จ</span>
+          </button>
+
+          <!-- Cancel Action (for pending / cooking) -->
+          <button class="btn-kitchen-action cancel" ng-if="order.status === 'pending' || order.status === 'cooking'" ng-click="updateStatus(order, 'cancelled')" title="ยกเลิกออเดอร์นี้">
+            ✕
+          </button>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" ng-class="{'active': isSettingsOpen}" ng-click="isSettingsOpen = false">
+    <div class="dash-modal-box modal-sheet" ng-click="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3 class="modal-title">⚙️ ตั้งค่าการเชื่อมต่อ Dashboard</h3>
+        <button class="btn-close-modal" ng-click="isSettingsOpen = false">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom: 16px;">
+          <label style="display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; color: #f1f5f9;">
+            Google Apps Script Web App URL:
+          </label>
+          <input type="text" ng-model="apiUrl" placeholder="https://script.google.com/macros/s/.../exec" style="width: 100%; font-size: 0.85rem; background: #0f172a; border-color: #334155; color: #fff;">
+          <small style="color: #94a3b8; display: block; margin-top: 4px;">
+            นำ URL ที่ได้จากการ Deploy Apps Script มาใส่เพื่อซิงค์ข้อมูลกับ Google Sheets จริง
+          </small>
+        </div>
+
+        <div style="margin-bottom: 16px; background: #0f172a; padding: 12px; border-radius: 8px; border: 1px solid #334155;">
+          <label style="display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; color: #f1f5f9;">
+            <input type="checkbox" ng-model="isMock" style="width: 18px; height: 18px;">
+            <span>เปิดใช้งาน Offline Mock Storage Mode</span>
+          </label>
+          <small style="color: #94a3b8; display: block; margin-top: 4px; margin-left: 26px;">
+            ใช้ Local Storage จำลองออเดอร์เพื่อทดสอบการรับส่งข้อมูลระหว่างหน้าสั่งและหน้าแดชบอร์ด
+          </small>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-primary-block" ng-click="saveSettings()">บันทึกการตั้งค่า</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Print Slip Template for POS Printer / Thermal Printer -->
+  <div id="printSlipArea" style="display: none;" ng-if="selectedOrder">
+    <div style="text-align: center; margin-bottom: 10px;">
+      <h2 style="font-size: 16px; margin: 0;">ร้านอาหารอร่อยเด็ด</h2>
+      <p style="font-size: 11px; margin: 2px 0;">ใบเสร็จรับเงิน / ใบสั่งในครัว</p>
+      <hr style="border: 0.5px dashed #000; margin: 6px 0;">
+    </div>
+    <div style="font-size: 11px; margin-bottom: 8px;">
+      <div><strong>รหัสออเดอร์:</strong> {{selectedOrder.orderId}}</div>
+      <div><strong>เวลา:</strong> {{selectedOrder.timestamp}}</div>
+      <div><strong>ประเภท:</strong> {{selectedOrder.orderType}} ({{selectedOrder.tableNo ? 'โต๊ะ ' + selectedOrder.tableNo : 'รับกลับบ้าน'}})</div>
+    </div>
+    <hr style="border: 0.5px dashed #000; margin: 6px 0;">
+    <div style="font-size: 12px; margin-bottom: 8px;">
+      <div ng-repeat="item in selectedOrder.items" style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+        <span>{{item.qty}} × {{item.name}} <small ng-if="item.note">({{item.note}})</small></span>
+        <span>{{item.price * item.qty | currencyBaht}}</span>
+      </div>
+    </div>
+    <hr style="border: 0.5px dashed #000; margin: 6px 0;">
+    <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: bold;">
+      <span>ยอดรวมสุทธิ:</span>
+      <span>{{selectedOrder.totalAmount | currencyBaht}}</span>
+    </div>
+    <div ng-if="selectedOrder.notes" style="margin-top: 8px; font-size: 10px;">
+      <strong>หมายเหตุ:</strong> {{selectedOrder.notes}}
+    </div>
+    <div style="text-align: center; margin-top: 15px; font-size: 10px;">
+      *** ขอบคุณที่ใช้บริการครับ ***
+    </div>
+  </div>
+
+  <!-- Toast Notification Popups -->
+  <div class="toast-container">
+    <div class="toast" ng-repeat="t in toasts" ng-class="t.type">
+      <span>{{t.message}}</span>
+    </div>
+  </div>
+
+  <!-- JS Application Files -->
+  <script src="js/app.js"></script>
+  <script src="js/dashboardCtrl.js"></script>
+</body>
+</html>
